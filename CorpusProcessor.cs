@@ -50,6 +50,7 @@ public class CorpusProcessor
     /// </summary>
     private static void ProcessFile(string path, ConcurrentDictionary<string, int> finalDict)
     {
+        long processedChunks = 0;
         Parallel.ForEach(
             File.ReadLines(path).Chunk(CHUNK_LINES),
             parallelOptions,
@@ -64,6 +65,14 @@ public class CorpusProcessor
                         localCount[word] = localCount.GetValueOrDefault(word) + 1;
                     }
                 }
+
+                // Indica progreso
+                long done = Interlocked.Increment(ref processedChunks);
+                if (done % 50 == 0)
+                {
+                    Console.WriteLine($"[Progreso] {done * CHUNK_LINES:N0} líneas procesadas...");
+                }
+
                 return localCount;
             },
             localFinally: localCount =>
