@@ -97,9 +97,7 @@ fn process_file(path: &Path, num_threads: usize, total: &mut HashMap<String, usi
     let local_maps: Vec<HashMap<String, usize>> = thread::scope(|s| {
         let handles: Vec<_> = ranges
             .into_iter()
-            .map(|(r_start, r_end)| {
-                s.spawn(move || count_range(path, r_start, r_end))
-            })
+            .map(|(r_start, r_end)| s.spawn(move || count_range(path, r_start, r_end)))
             .collect();
 
         handles.into_iter().map(|h| h.join().unwrap()).collect()
