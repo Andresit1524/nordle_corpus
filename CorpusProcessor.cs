@@ -11,12 +11,12 @@ public class CorpusProcessor
     private const string chunkPath = @"chunks";
 
 
-    public static void Main()
+    public static async Task Main()
     {
-        Preprocess();
+        await Preprocess();
     }
 
-    public static void Preprocess()
+    public async static Task Preprocess()
     {
         var filePaths = Directory.EnumerateFiles(corpusPath, "*.txt");
         Dictionary<Task, string> fileTasks = [];
@@ -47,7 +47,7 @@ public class CorpusProcessor
         foreach (string[] lines in File.ReadLines(path).Chunk(chunkLines))
         {
             string outPath = $"{Path.GetFileNameWithoutExtension(path)}_{++counter}.txt";
-            File.WriteAllLines(outPath);
+            File.WriteAllLines(outPath, lines);
             Console.WriteLine($"[Chunk] Terminado: {outPath}");
         }
     }
