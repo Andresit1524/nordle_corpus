@@ -16,7 +16,7 @@ public class CorpusProcessor
     // Cantidad de palabras comunes a hacer elegibles
     private const int ELEGIBLE_WORDS = 3000;
     // Regex para buscar una palabra de la longitud dada
-    private static readonly Regex wordRegex = new($@"\b\p{{L}}{{{WORD_LETTERS}}}\b", RegexOptions.Compiled);
+    private static readonly Regex wordRegex = new($@"\b[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]{{{WORD_LETTERS}}}\b", RegexOptions.Compiled);
 
     // Ruta del corpus
     private const string corpusPath = @"corpus";
