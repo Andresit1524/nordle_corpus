@@ -1,30 +1,75 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+[JsonSerializable(typeof(Dictionary<string, int>))]
+internal partial class CorpusJsonContext : JsonSerializerContext { }
+
 public class CorpusProcessor
 {
     // Cantidad de líneas por fragmento (chunk)
-    private const int chunkLines = 1000;
+    private const int CHUNK_LINES = 1000;
+    // Cantidad de letras por palabra
+    private const int WORD_LETTERS = 5;
+    // Regex para buscar una palabra de la longitud dada
+    private static readonly Regex wordRegex = new($@"\b\p{{L}}{{{WORD_LETTERS}}}\b", RegexOptions.Compiled);
 
     // Ruta del corpus
     private const string corpusPath = @"corpus";
     // Ruta de los chunks
-    private const string chunkPath = @"chunks";
+    private const string chunksPath = @"chunks";
+    // Ruta de los resultados
+    private const string resultsPath = @"results";
 
+    // Configuración JSON
+    private static readonly JsonSerializerOptions jsonSerializerOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+    private static readonly CorpusJsonContext jsonContext = new(jsonSerializerOptions);
+    // Configuración de paralelización
+    private static readonly ParallelOptions parallelOptions = new() { MaxDegreeOfParallelism = Environment.ProcessorCount };
 
     public static async Task Main()
     {
         await Preprocess();
+        await Process();
     }
 
+    // TODO: returns
+
+    /// <summary>
+    /// Preprocesa la lista de archivos segmentando cada uno a un tamaño adecuado.
+    /// </summary>
+    /// <returns></returns>
     public async static Task Preprocess()
     {
         var filePaths = Directory.EnumerateFiles(corpusPath, "*.txt");
-        var options = new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount };
+        Directory.CreateDirectory(chunksPath);
 
-        Directory.CreateDirectory(chunkPath);
-
-        await Parallel.ForEachAsync(filePaths, options, (file, _) =>
+        await Parallel.ForEachAsync(filePaths, parallelOptions, (file, _) =>
         {
             Chunk(file);
-            Console.WriteLine($"[Archivo] Terminado: {file}");
+            Console.WriteLine($"[Preprocesado] Terminado: {file}");
+            return ValueTask.CompletedTask;
+        });
+    }
+
+    /// <summary>
+    /// Procesa la lista de chunks contando las palabras de cada uno y serializando a JSON
+    /// </summary>
+    /// <returns></returns>
+    private static async Task Process()
+    {
+        var filePaths = Directory.EnumerateFiles(chunksPath, "*.txt");
+        Directory.CreateDirectory(resultsPath);
+
+        await Parallel.ForEachAsync(filePaths, parallelOptions, (file, _) =>
+        {
+            CountAndSerialize(file);
+            Console.WriteLine($"[Procesado] Terminado: {file}");
             return ValueTask.CompletedTask;
         });
     }
@@ -36,13 +81,34 @@ public class CorpusProcessor
     private static void Chunk(string path)
     {
         int counter = 0;
-        foreach (string[] lines in File.ReadLines(path).Chunk(chunkLines))
+        foreach (string[] lines in File.ReadLines(path).Chunk(CHUNK_LINES))
         {
             string baseName = Path.GetFileNameWithoutExtension(path);
-            string outPath = Path.Combine(chunkPath, $"{baseName}_{++counter}.txt");
+            string outPath = Path.Combine(chunksPath, $"{baseName}_{++counter}.txt");
 
             File.WriteAllLines(outPath, lines);
             Console.WriteLine($"[Chunk] Terminado: {outPath}");
         }
+    }
+
+    /// <summary>
+    /// Captura y cuenta las palabras de un archivo. Crea un JSON que los almacena
+    /// </summary>
+    /// <param name="path"></param>
+    private static void CountAndSerialize(string path)
+    {
+        Dictionary<string, int> count = [];
+        foreach (string line in File.ReadLines(path))
+        {
+            foreach (Match match in wordRegex.Matches(line))
+            {
+                string word = match.Value;
+                count[word] = count.GetValueOrDefault(word) + 1;
+            }
+        }
+
+        string json = JsonSerializer.Serialize(count, jsonContext.DictionaryStringInt32);
+        string outPath = Path.Combine(resultsPath, $"{Path.GetFileNameWithoutExtension(path)}.json");
+        File.WriteAllText(outPath, json);
     }
 }
