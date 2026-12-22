@@ -20,10 +20,6 @@ public class CorpusProcessor
 
     // Ruta del corpus
     private const string corpusPath = @"corpus";
-    // Ruta de los chunks
-    private const string chunksPath = @"chunks";
-    // Ruta de los resultados
-    private const string resultsPath = @"results";
 
     // Configuración JSON
     private static readonly JsonSerializerOptions jsonSerializerOptions = new()
@@ -35,71 +31,56 @@ public class CorpusProcessor
     // Configuración de paralelización
     private static readonly ParallelOptions parallelOptions = new() { MaxDegreeOfParallelism = Environment.ProcessorCount };
 
-    public static async Task Main()
+    public static void Main()
     {
-        await Preprocess();
-        await Process();
-        await Compile();
-    }
-
-    // TODO: returns
-
-    /// <summary>
-    /// Preprocesa la lista de archivos segmentando cada uno a un tamaño adecuado.
-    /// </summary>
-    /// <returns></returns>
-    public async static Task Preprocess()
-    {
-        var filePaths = Directory.EnumerateFiles(corpusPath, "*.txt");
-        Directory.CreateDirectory(chunksPath);
-
-        await Parallel.ForEachAsync(filePaths, parallelOptions, (file, _) =>
-        {
-            Chunk(file);
-            Console.WriteLine($"[Preprocesado] Terminado: {file}");
-            return ValueTask.CompletedTask;
-        });
-    }
-
-    /// <summary>
-    /// Procesa la lista de chunks contando las palabras de cada uno y serializando a JSON
-    /// </summary>
-    /// <returns></returns>
-    private static async Task Process()
-    {
-        var filePaths = Directory.EnumerateFiles(chunksPath, "*.txt");
-        Directory.CreateDirectory(resultsPath);
-
-        await Parallel.ForEachAsync(filePaths, parallelOptions, (file, _) =>
-        {
-            CountAndSerialize(file);
-            Console.WriteLine($"[Procesado] Terminado: {file}");
-            return ValueTask.CompletedTask;
-        });
-    }
-
-    /// <summary>
-    /// Fusiona los conteos de todos los JSON
-    /// </summary>
-    private static async Task Compile()
-    {
-        var filePaths = Directory.EnumerateFiles(resultsPath, "*.json");
         ConcurrentDictionary<string, int> finalDict = [];
 
-        await Parallel.ForEachAsync(filePaths, parallelOptions, (path, _) =>
+        foreach (string file in Directory.EnumerateFiles(corpusPath, "*.txt"))
         {
-            string json = File.ReadAllText(path);
-            var countDict = JsonSerializer.Deserialize(json, jsonContext.DictionaryStringInt32);
-            if (countDict is null) return ValueTask.CompletedTask;
+            Console.WriteLine($"[Procesando] {file}");
+            ProcessFile(file, finalDict);
+            Console.WriteLine($"[Terminado] {file}");
+        }
 
-            foreach (var (word, count) in countDict)
+        Export(finalDict);
+    }
+
+    /// <summary>
+    /// Lee un archivo en bloques, cuenta las palabras en paralelo en memoria y las suma al diccionario final
+    /// </summary>
+    private static void ProcessFile(string path, ConcurrentDictionary<string, int> finalDict)
+    {
+        Parallel.ForEach(
+            File.ReadLines(path).Chunk(CHUNK_LINES),
+            parallelOptions,
+            localInit: () => new Dictionary<string, int>(),
+            body: (lines, _, localCount) =>
             {
-                finalDict.AddOrUpdate(word, count, (_, existing) => existing + count);
+                foreach (string line in lines)
+                {
+                    foreach (Match match in wordRegex.Matches(line))
+                    {
+                        string word = NormalizeWord(match.Value);
+                        localCount[word] = localCount.GetValueOrDefault(word) + 1;
+                    }
+                }
+                return localCount;
+            },
+            localFinally: localCount =>
+            {
+                foreach (var (word, count) in localCount)
+                {
+                    finalDict.AddOrUpdate(word, count, (_, existing) => existing + count);
+                }
             }
+        );
+    }
 
-            return ValueTask.CompletedTask;
-        });
-
+    /// <summary>
+    /// Ordena y exporta count.json, words.txt y eligible_words.txt
+    /// </summary>
+    private static void Export(ConcurrentDictionary<string, int> finalDict)
+    {
         // Ordena el contador (alfabeticamente) y lo serializa
         Dictionary<string, int> sortedDict = finalDict
             .OrderBy(kv => kv.Key)
@@ -109,54 +90,17 @@ public class CorpusProcessor
         File.WriteAllText("count.json", finalJson);
         Console.WriteLine("[Compilado] Terminada la compilación de resultados");
 
-        // Exporta las listas
+        // Exporta las listas (ambas en orden alfabético)
         var eligibleWords = sortedDict
             .OrderByDescending(kv => kv.Value)
             .ThenBy(kv => kv.Key)
             .Select(kv => kv.Key)
             .Take(ELEGIBLE_WORDS)
             .Order();
+
         File.WriteAllLines("words.txt", sortedDict.Keys);
         File.WriteAllLines("eligible_words.txt", eligibleWords);
         Console.WriteLine("[Exportado] Generados words.txt y eligible_words.txt");
-    }
-
-    /// <summary>
-    /// Parte un archivo de texto por fragmentos del tamaño dado en archivos
-    /// </summary>
-    /// <param name="path">Ruta del archivo a procesar</param>
-    private static void Chunk(string path)
-    {
-        int counter = 0;
-        foreach (string[] lines in File.ReadLines(path).Chunk(CHUNK_LINES))
-        {
-            string baseName = Path.GetFileNameWithoutExtension(path);
-            string outPath = Path.Combine(chunksPath, $"{baseName}_{++counter}.txt");
-
-            File.WriteAllLines(outPath, lines);
-            Console.WriteLine($"[Chunk] Terminado: {outPath}");
-        }
-    }
-
-    /// <summary>
-    /// Captura y cuenta las palabras de un archivo. Crea un JSON que los almacena
-    /// </summary>
-    /// <param name="path"></param>
-    private static void CountAndSerialize(string path)
-    {
-        Dictionary<string, int> count = [];
-        foreach (string line in File.ReadLines(path))
-        {
-            foreach (Match match in wordRegex.Matches(line))
-            {
-                string word = NormalizeWord(match.Value);
-                count[word] = count.GetValueOrDefault(word) + 1;
-            }
-        }
-
-        string json = JsonSerializer.Serialize(count, jsonContext.DictionaryStringInt32);
-        string outPath = Path.Combine(resultsPath, $"{Path.GetFileNameWithoutExtension(path)}.json");
-        File.WriteAllText(outPath, json);
     }
 
     /// <summary>
