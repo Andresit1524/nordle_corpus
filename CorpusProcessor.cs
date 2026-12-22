@@ -13,6 +13,8 @@ public class CorpusProcessor
     private const int CHUNK_LINES = 1000;
     // Cantidad de letras por palabra
     private const int WORD_LETTERS = 5;
+    // Cantidad de palabras comunes a hacer elegibles
+    private const int ELEGIBLE_WORDS = 3000;
     // Regex para buscar una palabra de la longitud dada
     private static readonly Regex wordRegex = new($@"\b\p{{L}}{{{WORD_LETTERS}}}\b", RegexOptions.Compiled);
 
@@ -37,7 +39,7 @@ public class CorpusProcessor
     {
         await Preprocess();
         await Process();
-        await FuseCounts();
+        await Compile();
     }
 
     // TODO: returns
@@ -79,7 +81,7 @@ public class CorpusProcessor
     /// <summary>
     /// Fusiona los conteos de todos los JSON
     /// </summary>
-    private static async Task FuseCounts()
+    private static async Task Compile()
     {
         var filePaths = Directory.EnumerateFiles(resultsPath, "*.json");
         ConcurrentDictionary<string, int> finalDict = [];
@@ -98,12 +100,25 @@ public class CorpusProcessor
             return ValueTask.CompletedTask;
         });
 
-        string finalJson = JsonSerializer.Serialize(
-                new Dictionary<string, int>(finalDict),
-                jsonContext.DictionaryStringInt32
-            );
+        // Ordena el contador (alfabeticamente) y lo serializa
+        Dictionary<string, int> sortedDict = finalDict
+            .OrderBy(kv => kv.Key)
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
+
+        string finalJson = JsonSerializer.Serialize(sortedDict, jsonContext.DictionaryStringInt32);
         File.WriteAllText("count.json", finalJson);
-        Console.WriteLine("[Fusionado] Terminada la fusión de JSON");
+        Console.WriteLine("[Compilado] Terminada la compilación de resultados");
+
+        // Exporta las listas
+        var eligibleWords = sortedDict
+            .OrderByDescending(kv => kv.Value)
+            .ThenBy(kv => kv.Key)
+            .Select(kv => kv.Key)
+            .Take(ELEGIBLE_WORDS)
+            .Order();
+        File.WriteAllLines("words.txt", sortedDict.Keys);
+        File.WriteAllLines("eligible_words.txt", eligibleWords);
+        Console.WriteLine("[Exportado] Generados words.txt y eligible_words.txt");
     }
 
     /// <summary>
@@ -134,7 +149,7 @@ public class CorpusProcessor
         {
             foreach (Match match in wordRegex.Matches(line))
             {
-                string word = match.Value;
+                string word = NormalizeWord(match.Value);
                 count[word] = count.GetValueOrDefault(word) + 1;
             }
         }
@@ -142,5 +157,21 @@ public class CorpusProcessor
         string json = JsonSerializer.Serialize(count, jsonContext.DictionaryStringInt32);
         string outPath = Path.Combine(resultsPath, $"{Path.GetFileNameWithoutExtension(path)}.json");
         File.WriteAllText(outPath, json);
+    }
+
+    /// <summary>
+    /// Normaliza una palabra (quita acentos y pasa a minúscula) conservando la Ñ
+    /// </summary>
+    /// <param name="word">Palabra a procesar</param>
+    /// <returns>Palabra normalizada</returns>
+    private static string NormalizeWord(string word)
+    {
+        return word.ToLowerInvariant()
+            .Replace('á', 'a')
+            .Replace('é', 'e')
+            .Replace('í', 'i')
+            .Replace('ó', 'o')
+            .Replace('ú', 'u')
+            .Replace('ü', 'u');
     }
 }
