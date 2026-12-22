@@ -1,7 +1,5 @@
 public class CorpusProcessor
 {
-    // Cantidad de tareas en paralelo para el contador
-    private const int SIM_TASKS = 16;
     // Cantidad de líneas por fragmento (chunk)
     private const int chunkLines = 1000;
 
@@ -19,7 +17,9 @@ public class CorpusProcessor
     public async static Task Preprocess()
     {
         var filePaths = Directory.EnumerateFiles(corpusPath, "*.txt");
-        var options = new ParallelOptions { MaxDegreeOfParallelism = SIM_TASKS };
+        var options = new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount };
+
+        Directory.CreateDirectory(chunkPath);
 
         await Parallel.ForEachAsync(filePaths, options, (file, _) =>
         {
@@ -38,7 +38,9 @@ public class CorpusProcessor
         int counter = 0;
         foreach (string[] lines in File.ReadLines(path).Chunk(chunkLines))
         {
-            string outPath = $"{Path.GetFileNameWithoutExtension(path)}_{++counter}.txt";
+            string baseName = Path.GetFileNameWithoutExtension(path);
+            string outPath = Path.Combine(chunkPath, $"{baseName}_{++counter}.txt");
+
             File.WriteAllLines(outPath, lines);
             Console.WriteLine($"[Chunk] Terminado: {outPath}");
         }
