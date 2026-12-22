@@ -19,22 +19,14 @@ public class CorpusProcessor
     public async static Task Preprocess()
     {
         var filePaths = Directory.EnumerateFiles(corpusPath, "*.txt");
-        Dictionary<Task, string> fileTasks = [];
+        var options = new ParallelOptions { MaxDegreeOfParallelism = SIM_TASKS };
 
-        // Segmenta cada archivo usando tareas en paralelo
-        // TODO: implementar el límite de SIM_TASKS
-        foreach (string filePath in filePaths)
+        await Parallel.ForEachAsync(filePaths, options, (file, _) =>
         {
-            fileTasks.Add(Task.Run(() => Chunk(filePath)), filePath);
-        }
-
-        // Captura todas las tareas a medida que acaban y las imprime
-        while (fileTasks.Count != 0)
-        {
-            Task finished = await Task.WhenAny(fileTasks.Keys);
-            Console.WriteLine($"[Archivo] Terminado: {fileTasks[finished]}");
-            fileTasks.Remove(finished);
-        }
+            Chunk(file);
+            Console.WriteLine($"[Archivo] Terminado: {file}");
+            return ValueTask.CompletedTask;
+        });
     }
 
     /// <summary>
