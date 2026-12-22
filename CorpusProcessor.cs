@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -36,6 +37,7 @@ public class CorpusProcessor
     {
         await Preprocess();
         await Process();
+        await FuseCounts();
     }
 
     // TODO: returns
@@ -72,6 +74,36 @@ public class CorpusProcessor
             Console.WriteLine($"[Procesado] Terminado: {file}");
             return ValueTask.CompletedTask;
         });
+    }
+
+    /// <summary>
+    /// Fusiona los conteos de todos los JSON
+    /// </summary>
+    private static async Task FuseCounts()
+    {
+        var filePaths = Directory.EnumerateFiles(resultsPath, "*.json");
+        ConcurrentDictionary<string, int> finalDict = [];
+
+        await Parallel.ForEachAsync(filePaths, parallelOptions, (path, _) =>
+        {
+            string json = File.ReadAllText(path);
+            var countDict = JsonSerializer.Deserialize(json, jsonContext.DictionaryStringInt32);
+            if (countDict is null) return ValueTask.CompletedTask;
+
+            foreach (var (word, count) in countDict)
+            {
+                finalDict.AddOrUpdate(word, count, (_, existing) => existing + count);
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        string finalJson = JsonSerializer.Serialize(
+                new Dictionary<string, int>(finalDict),
+                jsonContext.DictionaryStringInt32
+            );
+        File.WriteAllText("count.json", finalJson);
+        Console.WriteLine("[Fusionado] Terminada la fusión de JSON");
     }
 
     /// <summary>
