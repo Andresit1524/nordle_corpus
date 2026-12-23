@@ -6,7 +6,8 @@ use std::thread;
 use std::time::Instant;
 
 const WORD_LETTERS: usize = 5;
-const ELIGIBLE_WORDS: usize = 3000;
+const MIN_FREQ: usize = 200;
+const ELIGIBLE_WORDS: usize = 6000;
 const CORPUS_PATH: &str = "corpus";
 
 fn main() {
@@ -218,7 +219,10 @@ fn normalize_spanish_letter(ch: char) -> Option<char> {
 }
 
 fn export(total: &HashMap<String, usize>) {
-    let mut entries: Vec<(&String, &usize)> = total.iter().collect();
+    let mut entries: Vec<(&String, &usize)> = total
+        .iter()
+        .filter(|&(_, &count)| count >= MIN_FREQ)
+        .collect();
     // count.json y words.txt en orden alfabético
     entries.sort_by(|a, b| a.0.cmp(b.0));
 
